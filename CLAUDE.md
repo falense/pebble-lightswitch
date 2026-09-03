@@ -6,8 +6,11 @@ for controls and setup.
 ## Layout
 
 - `src/c/main.c` — watch app (C, Pebble SDK 4.33). Touch via
-  `touch_service_*` and `*_recognizer_create` + `window_attach_recognizer`;
-  buttons as fallback. Protocol enums at the top must match `src/pkjs/index.js`.
+  `touch_service_subscribe` with hand-rolled tap/pan/swipe classification
+  (the SDK recognizers did not fire on hardware; subscribing is also what
+  powers the sensor). `app_touch_navigation_enable(true)` +
+  `window_set_touch_bridge_disabled` keep the system swipe-to-button bridge
+  out. Buttons as fallback. Protocol enums must match `src/pkjs/index.js`.
 - `src/pkjs/index.js` — PebbleKit JS: HA REST calls, serial AppMessage queue,
   10 s poll. Reads Clay settings from `localStorage['clay-settings']`.
 - `src/pkjs/config.js` (exports a builder fn), `src/pkjs/custom.js` (runs
@@ -25,7 +28,10 @@ pebble build && pebble install --emulator emery && pebble logs --emulator emery
 ```
 
 - `pebble clean` after editing `package.json` metadata.
-- Emulator has no touch injection; test gestures on the real watch.
+- Emulator has no touch injection; test gestures on the real watch and read
+  the `touch type=` debug lines via `pebble logs --phone <ip>`.
+- `<datalist>` does not work in the Pebble app webview; suggestions are a
+  custom DOM list in `custom.js`.
 - Emulator buttons: W=Up, S=Select, X=Down, Q=Back.
 - `pebble emu-app-config` crashes on Python 3.11 without `--file`; with it,
   the tool serves a callback on a random port that can be hit with curl.

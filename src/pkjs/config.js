@@ -83,8 +83,8 @@ module.exports = function buildConfig(discovery) {
           label: 'Add entity',
           defaultValue: '',
           attributes: {
-            list: 'ha-entities',
             placeholder: 'Type to search...',
+            autocomplete: 'off',
             autocapitalize: 'off',
             autocorrect: 'off'
           },

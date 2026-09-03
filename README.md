@@ -26,8 +26,9 @@ on.
    and a long-lived access token (Profile → Security → Long-lived access
    tokens).
 3. Press Save, then reopen the settings. The phone has now fetched your
-   entity list from Home Assistant, and the "Add entity" field autocompletes
-   on entity ids and friendly names. Picking one appends it to the list.
+   entity list from Home Assistant, and typing in the "Add entity" field
+   shows matching entities by id and friendly name. Tap one to append it to
+   the list, or type a full id and press Add.
 4. The list is plain text, one entity per line, so you can reorder, delete,
    or rename freely. Add an optional short label after a pipe:
 
@@ -58,18 +59,22 @@ phone OS trusts it.
 
 ## Implementation
 
-- `src/c/main.c` — watch app. Single window, custom-drawn layer. Uses the SDK
-  4.33 touch service and gesture recognizers (tap, vertical pan, horizontal
-  swipe) with the system touch bridge disabled, plus button handlers as a
-  fallback for non-touch hardware and the emulator.
+- `src/c/main.c` — watch app. Single window, custom-drawn layer. Subscribes
+  to the SDK 4.33 raw touch service and classifies tap / vertical drag /
+  horizontal swipe itself, with the system touch bridge disabled for the
+  window. Button handlers remain as a fallback for non-touch hardware and the
+  emulator. Touch events are logged at debug level, so `pebble logs --phone`
+  shows whether the watch is delivering them.
 - `src/pkjs/index.js` — phone side. Talks to the HA REST API
   (`/api/states/<id>`, `/api/services/<domain>/<service>`), pushes one entity
   per AppMessage through a serial queue, re-reads state after every action,
   and polls every 10 seconds while the app is open.
 - `src/pkjs/config.js`, `custom.js`, `textarea.js` — Clay settings page.
   The config is built when the page opens so it can show discovery status;
-  `custom.js` runs inside the page and wires a `<datalist>` autocomplete to
-  the entity textarea; `textarea.js` is a custom multi-line Clay component.
+  `custom.js` runs inside the page and renders its own tappable suggestion
+  list under the "Add entity" field (the Pebble app's webview does not show
+  `<datalist>` suggestions); `textarea.js` is a custom multi-line Clay
+  component.
   Discovery (`/api/states`, filtered to supported domains) runs on the phone
   side, since the config page itself cannot call Home Assistant without
   CORS changes.

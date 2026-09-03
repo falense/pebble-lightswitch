@@ -257,10 +257,40 @@ static void prv_click_config(void *ctx) {
 
 // ---------------------------------------------------------------------------
 // Touch
+//
+// Gestures are detected here from the raw touch stream rather than via the
+// SDK recognizers: subscribing to the touch service is what keeps the sensor
+// powered for a third-party app, and doing our own detection keeps the
+// arbitration between tap / vertical drag / horizontal swipe predictable.
 // ---------------------------------------------------------------------------
 
-static void prv_tap_handler(const Recognizer *r, RecognizerEvent ev) {
-  if (ev != RecognizerEvent_Completed) return;
+// Movement below this (px) still counts as a tap.
+#define TAP_SLOP_PX 12
+// Longest press that still counts as a tap.
+#define TAP_MAX_MS 600
+// Horizontal travel that turns the gesture into a page swipe.
+#define SWIPE_PX 40
+
+typedef enum {
+  GESTURE_NONE,       // no finger down
+  GESTURE_UNDECIDED,  // finger down, not yet moved enough to classify
+  GESTURE_PAN,        // vertical drag: brightness
+  GESTURE_SWIPED,     // horizontal swipe already handled; wait for liftoff
+} GestureState;
+
+static GestureState s_gesture = GESTURE_NONE;
+static GPoint s_touch_start;
+static uint64_t s_touch_start_ms;
+static int s_pan_base;  // brightness at pan start
+
+static uint64_t prv_now_ms(void) {
+  time_t s;
+  uint16_t ms;
+  time_ms(&s, &ms);
+  return (uint64_t)s * 1000 + ms;
+}
+
+static void prv_touch_tap(void) {
   if (s_adjusting) {
     s_adjusting = false;
     prv_commit_brightness();
@@ -270,64 +300,85 @@ static void prv_tap_handler(const Recognizer *r, RecognizerEvent ev) {
   prv_toggle_current();
 }
 
-static void prv_pan_handler(const Recognizer *r, RecognizerEvent ev) {
+static void prv_touch_handler(const TouchEvent *ev, void *ctx) {
   Entity *e = prv_current();
-  switch (ev) {
-    case RecognizerEvent_Started:
-      if (!prv_can_adjust(e)) return;
-      s_dragging = true;
-      s_adjusting = false;
-      s_edit_brightness = (e->state == ENT_ON) ? e->brightness : 0;
-      prv_redraw();
+  APP_LOG(APP_LOG_LEVEL_DEBUG, "touch type=%d x=%d y=%d nonnav=%d", ev->type, ev->x, ev->y,
+          ev->non_navigational);
+
+  switch (ev->type) {
+    case TouchEvent_Touchdown:
+      s_gesture = GESTURE_UNDECIDED;
+      s_touch_start = GPoint(ev->x, ev->y);
+      s_touch_start_ms = prv_now_ms();
       break;
-    case RecognizerEvent_Updated: {
-      if (!s_dragging) return;
-      GPoint d = pan_recognizer_get_delta_since_start(r);
-      int base = (e->state == ENT_ON) ? e->brightness : 0;
-      // Dragging up (negative y) brightens.
-      s_edit_brightness = prv_clamp(base - (d.y * 100) / DRAG_RANGE_PX, 0, 100);
+
+    case TouchEvent_PositionUpdate: {
+      if (s_gesture == GESTURE_NONE || s_gesture == GESTURE_SWIPED) break;
+      int dx = ev->x - s_touch_start.x;
+      int dy = ev->y - s_touch_start.y;
+      int adx = dx < 0 ? -dx : dx;
+      int ady = dy < 0 ? -dy : dy;
+
+      if (s_gesture == GESTURE_UNDECIDED) {
+        if (adx >= SWIPE_PX && adx > ady) {
+          s_gesture = GESTURE_SWIPED;
+          prv_go_page(dx < 0 ? 1 : -1);
+          break;
+        }
+        if (ady > TAP_SLOP_PX && ady > adx) {
+          if (!prv_can_adjust(e)) {
+            // Vertical drag on something without a level: ignore the gesture.
+            s_gesture = GESTURE_SWIPED;
+            break;
+          }
+          s_gesture = GESTURE_PAN;
+          s_dragging = true;
+          s_adjusting = false;
+          s_pan_base = (e->state == ENT_ON) ? e->brightness : 0;
+          s_edit_brightness = s_pan_base;
+          // Re-anchor so the level doesn't jump by the slop distance.
+          s_touch_start.y = ev->y;
+          prv_redraw();
+        }
+        break;
+      }
+
+      // GESTURE_PAN: dragging up (negative dy) brightens.
+      s_edit_brightness = prv_clamp(s_pan_base - (dy * 100) / DRAG_RANGE_PX, 0, 100);
       prv_redraw();
       break;
     }
-    case RecognizerEvent_Completed:
-      if (!s_dragging) return;
-      s_dragging = false;
-      prv_commit_brightness();
-      prv_redraw();
+
+    case TouchEvent_Liftoff: {
+      GestureState g = s_gesture;
+      s_gesture = GESTURE_NONE;
+      if (g == GESTURE_PAN) {
+        s_dragging = false;
+        prv_commit_brightness();
+        prv_redraw();
+      } else if (g == GESTURE_UNDECIDED) {
+        int dx = ev->x - s_touch_start.x;
+        int dy = ev->y - s_touch_start.y;
+        int adx = dx < 0 ? -dx : dx;
+        int ady = dy < 0 ? -dy : dy;
+        uint64_t held = prv_now_ms() - s_touch_start_ms;
+        if (adx <= TAP_SLOP_PX && ady <= TAP_SLOP_PX && held <= TAP_MAX_MS) {
+          prv_touch_tap();
+        }
+      }
       break;
-    case RecognizerEvent_Cancelled:
-      s_dragging = false;
-      prv_redraw();
-      break;
+    }
   }
 }
 
-static void prv_swipe_handler(const Recognizer *r, RecognizerEvent ev) {
-  if (ev != RecognizerEvent_Completed) return;
-  SwipeDirection dir = swipe_recognizer_get_direction(r);
-  if (dir == SwipeDirection_Left) prv_go_page(1);
-  else if (dir == SwipeDirection_Right) prv_go_page(-1);
-}
-
 static void prv_setup_touch(Window *window) {
-  s_touch = touch_service_is_enabled();
-  if (!s_touch) return;
-
-  // Take over the touch stream instead of the system's button emulation.
+  // Opt in to touch for this app, but keep the system's swipe-to-button
+  // bridge out of our window so gestures reach us untouched.
+  app_touch_navigation_enable(true);
   window_set_touch_bridge_disabled(window, true);
-
-  Recognizer *swipe = swipe_recognizer_create(prv_swipe_handler, NULL,
-                                              SwipeDirection_Left | SwipeDirection_Right);
-  Recognizer *pan = pan_recognizer_create(prv_pan_handler, NULL, PanAxis_Vertical);
-  Recognizer *tap = tap_recognizer_create(prv_tap_handler, NULL);
-
-  // A tap only counts once we know the finger didn't flick sideways.
-  recognizer_set_fail_after(tap, swipe);
-
-  // The window owns these and frees them on unload.
-  window_attach_recognizer(window, swipe);
-  window_attach_recognizer(window, pan);
-  window_attach_recognizer(window, tap);
+  touch_service_subscribe(prv_touch_handler, NULL);
+  s_touch = touch_service_is_enabled();
+  APP_LOG(APP_LOG_LEVEL_INFO, "touch enabled: %d", s_touch);
 }
 
 // ---------------------------------------------------------------------------
@@ -554,6 +605,7 @@ static void prv_init(void) {
 }
 
 static void prv_deinit(void) {
+  touch_service_unsubscribe();
   prv_cancel_retry();
   if (s_pending_timer) app_timer_cancel(s_pending_timer);
   window_destroy(s_window);
