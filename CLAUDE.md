@@ -12,7 +12,13 @@ for controls and setup.
   `window_set_touch_bridge_disabled` keep the system swipe-to-button bridge
   out. Buttons as fallback. Protocol enums must match `src/pkjs/index.js`.
 - `src/pkjs/index.js` — PebbleKit JS: HA REST calls, serial AppMessage queue,
-  10 s poll. Reads Clay settings from `localStorage['clay-settings']`.
+  10 s poll (changes only). Reads Clay settings from
+  `localStorage['clay-settings']`. Entities go to the watch as packed binary
+  records in one `ENTITIES` blob per message (`packEntity` <->
+  `prv_apply_entities`); keep the two layouts in sync.
+- Battery rules: idle exit after `IDLE_EXIT_MS`, haptics via `prv_tick()`
+  only, `TOUCH_DEBUG` off in commits, no timers that run without user
+  interaction besides the pending/retry ones.
 - `src/pkjs/config.js` (exports a builder fn), `src/pkjs/custom.js` (runs
   inside the Clay page, must stay self-contained; implements the suggestion
   list and the managed entity list, persisted as JSON `[{id,label?}]` in the

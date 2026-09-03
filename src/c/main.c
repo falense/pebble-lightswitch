@@ -24,6 +24,14 @@
 #define REQUEST_RETRY_MS 3000
 // How long a pending marker is shown before we give up on a reply.
 #define PENDING_TIMEOUT_MS 6000
+// Quit after this long without user input. An app left open keeps the touch
+// sensor powered and the phone pushing updates; this is the single biggest
+// battery saver.
+#define IDLE_EXIT_MS 60000
+// Haptic tick length. A full vibes_short_pulse() is many times longer.
+#define TICK_MS 30
+// Log every raw touch event (costly; only for diagnosing touch on hardware).
+#define TOUCH_DEBUG 0
 
 // Protocol (must match src/pkjs/index.js)
 enum {
@@ -31,7 +39,7 @@ enum {
   CMD_TOGGLE = 1,          // watch -> phone: INDEX
   CMD_SET_BRIGHTNESS = 2,  // watch -> phone: INDEX, BRIGHTNESS
   CMD_COUNT = 10,          // phone -> watch: COUNT
-  CMD_ENTITY = 11,         // phone -> watch: INDEX, NAME, DOMAIN, STATE, BRIGHTNESS, HAS_BRIGHTNESS
+  CMD_ENTITIES = 11,       // phone -> watch: ENTITIES blob, see prv_apply_entities()
   CMD_ERROR = 12,          // phone -> watch: ERROR
 };
 
@@ -78,6 +86,24 @@ static Window *s_window;
 static Layer *s_canvas;
 static AppTimer *s_retry_timer;
 static AppTimer *s_pending_timer;
+static AppTimer *s_idle_timer;
+
+static void prv_idle_exit(void *ctx) {
+  s_idle_timer = NULL;
+  window_stack_pop_all(true);  // last window gone -> app_event_loop returns
+}
+
+// Call on every user input. Incoming phone messages deliberately don't count,
+// so a chatty Home Assistant can't keep the app alive forever.
+static void prv_note_activity(void) {
+  if (s_idle_timer) app_timer_reschedule(s_idle_timer, IDLE_EXIT_MS);
+  else s_idle_timer = app_timer_register(IDLE_EXIT_MS, prv_idle_exit, NULL);
+}
+
+static void prv_tick(void) {
+  static const uint32_t seg[] = { TICK_MS };
+  vibes_enqueue_custom_pattern((VibePattern){ .durations = seg, .num_segments = 1 });
+}
 
 static void prv_redraw(void) {
   if (s_canvas) layer_mark_dirty(s_canvas);
@@ -138,7 +164,7 @@ static void prv_send_toggle(int index) {
   e->pending = true;
   s_status[0] = '\0';
   prv_arm_pending_timeout();
-  vibes_short_pulse();
+  prv_tick();
   prv_redraw();
 }
 
@@ -153,7 +179,7 @@ static void prv_send_brightness(int index, int pct) {
   e->pending = true;
   s_status[0] = '\0';
   prv_arm_pending_timeout();
-  vibes_short_pulse();
+  prv_tick();
   prv_redraw();
 }
 
@@ -202,6 +228,7 @@ static void prv_commit_brightness(void) {
 // ---------------------------------------------------------------------------
 
 static void prv_up_click(ClickRecognizerRef ref, void *ctx) {
+  prv_note_activity();
   if (s_adjusting) {
     s_edit_brightness = prv_clamp(s_edit_brightness + BRIGHTNESS_STEP, 0, 100);
     prv_redraw();
@@ -211,6 +238,7 @@ static void prv_up_click(ClickRecognizerRef ref, void *ctx) {
 }
 
 static void prv_down_click(ClickRecognizerRef ref, void *ctx) {
+  prv_note_activity();
   if (s_adjusting) {
     s_edit_brightness = prv_clamp(s_edit_brightness - BRIGHTNESS_STEP, 0, 100);
     prv_redraw();
@@ -220,6 +248,7 @@ static void prv_down_click(ClickRecognizerRef ref, void *ctx) {
 }
 
 static void prv_select_click(ClickRecognizerRef ref, void *ctx) {
+  prv_note_activity();
   if (s_adjusting) {
     s_adjusting = false;
     prv_commit_brightness();
@@ -230,16 +259,18 @@ static void prv_select_click(ClickRecognizerRef ref, void *ctx) {
 }
 
 static void prv_select_long(ClickRecognizerRef ref, void *ctx) {
+  prv_note_activity();
   Entity *e = prv_current();
   if (!prv_can_adjust(e)) return;
   s_adjusting = true;
   s_edit_brightness = (e->state == ENT_ON) ? e->brightness : 0;
   s_status[0] = '\0';
-  vibes_short_pulse();
+  prv_tick();
   prv_redraw();
 }
 
 static void prv_back_click(ClickRecognizerRef ref, void *ctx) {
+  prv_note_activity();
   if (s_adjusting) {
     s_adjusting = false;  // cancel, no commit
     prv_redraw();
@@ -303,11 +334,14 @@ static void prv_touch_tap(void) {
 
 static void prv_touch_handler(const TouchEvent *ev, void *ctx) {
   Entity *e = prv_current();
+#if TOUCH_DEBUG
   APP_LOG(APP_LOG_LEVEL_DEBUG, "touch type=%d x=%d y=%d nonnav=%d", ev->type, ev->x, ev->y,
           ev->non_navigational);
+#endif
 
   switch (ev->type) {
     case TouchEvent_Touchdown:
+      prv_note_activity();
       s_gesture = GESTURE_UNDECIDED;
       s_touch_start = GPoint(ev->x, ev->y);
       s_touch_start_ms = prv_now_ms();
@@ -394,6 +428,35 @@ static void prv_cancel_retry(void) {
   }
 }
 
+// Entity records packed back to back by the phone (see packEntity in
+// src/pkjs/index.js): index, domain, state, brightness, flags, then the
+// UTF-8 name terminated by NUL. Several entities per message means far fewer
+// radio round trips than one message per entity.
+static void prv_apply_entities(const uint8_t *p, uint16_t len) {
+  uint16_t off = 0;
+  while (off + 5 < len) {
+    int i = p[off];
+    uint8_t domain = p[off + 1], state = p[off + 2], brightness = p[off + 3], flags = p[off + 4];
+    off += 5;
+    uint16_t n = 0;
+    while (off + n < len && p[off + n] != 0) n++;
+    if (i < MAX_ENTITIES) {
+      Entity *e = &s_entities[i];
+      uint16_t copy = n < NAME_LEN - 1 ? n : NAME_LEN - 1;
+      memcpy(e->name, p + off, copy);
+      e->name[copy] = '\0';
+      e->domain = domain;
+      e->state = state;
+      e->brightness = brightness;
+      e->has_brightness = (flags & 1) != 0;
+      e->loaded = true;
+      e->pending = false;
+      if (i >= s_count) s_count = i + 1;  // tolerate entities arriving before COUNT
+    }
+    off += n + 1;
+  }
+}
+
 static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   Tuple *cmd_t = dict_find(iter, MESSAGE_KEY_CMD);
   if (!cmd_t) return;
@@ -414,24 +477,9 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
       s_status[0] = '\0';
       break;
     }
-    case CMD_ENTITY: {
-      Tuple *ti = dict_find(iter, MESSAGE_KEY_INDEX);
-      if (!ti) return;
-      int i = ti->value->uint8;
-      if (i < 0 || i >= MAX_ENTITIES) return;
-      Entity *e = &s_entities[i];
-      Tuple *t;
-      if ((t = dict_find(iter, MESSAGE_KEY_NAME))) {
-        strncpy(e->name, t->value->cstring, NAME_LEN - 1);
-        e->name[NAME_LEN - 1] = '\0';
-      }
-      if ((t = dict_find(iter, MESSAGE_KEY_DOMAIN))) e->domain = t->value->uint8;
-      if ((t = dict_find(iter, MESSAGE_KEY_STATE))) e->state = t->value->uint8;
-      if ((t = dict_find(iter, MESSAGE_KEY_BRIGHTNESS))) e->brightness = t->value->uint8;
-      if ((t = dict_find(iter, MESSAGE_KEY_HAS_BRIGHTNESS))) e->has_brightness = t->value->uint8 != 0;
-      e->loaded = true;
-      e->pending = false;
-      if (i >= s_count) s_count = i + 1;  // tolerate entities arriving before COUNT
+    case CMD_ENTITIES: {
+      Tuple *t = dict_find(iter, MESSAGE_KEY_ENTITIES);
+      if (t) prv_apply_entities(t->value->data, t->length);
       break;
     }
     case CMD_ERROR: {
@@ -581,7 +629,7 @@ static void prv_window_unload(Window *window) {
 static void prv_init(void) {
   app_message_register_inbox_received(prv_inbox_received);
   app_message_register_outbox_failed(prv_outbox_failed);
-  app_message_open(256, 64);
+  app_message_open(512, 64);
 
   s_window = window_create();
   window_set_click_config_provider(s_window, prv_click_config);
@@ -590,6 +638,7 @@ static void prv_init(void) {
     .unload = prv_window_unload,
   });
   window_stack_push(s_window, true);
+  prv_note_activity();
 
   // The phone's 'ready' event normally kicks off the initial sync; this is a
   // safety net in case it fired before our inbox was open.
@@ -600,6 +649,7 @@ static void prv_deinit(void) {
   touch_service_unsubscribe();
   prv_cancel_retry();
   if (s_pending_timer) app_timer_cancel(s_pending_timer);
+  if (s_idle_timer) app_timer_cancel(s_idle_timer);
   window_destroy(s_window);
 }
 

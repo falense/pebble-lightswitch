@@ -34,7 +34,7 @@ var CMD = {
   SET_BRIGHTNESS: 2,
   // phone -> watch
   COUNT: 10,
-  ENTITY: 11,
+  ENTITIES: 11,
   ERROR: 12
 };
 
@@ -51,8 +51,12 @@ var DOMAIN = {
 var STATE = { OFF: 0, ON: 1, UNKNOWN: 2 };
 
 var MAX_ENTITIES = 20;
-var NAME_MAX = 39; // NAME_LEN - 1 on the watch
+var NAME_MAX_BYTES = 39; // NAME_LEN - 1 on the watch, in UTF-8 bytes
 var POLL_MS = 10000;
+// Watch inbox is 512 bytes; leave room for the dictionary framing.
+var BLOB_MAX_BYTES = 440;
+// Entity updates arriving within this window are packed into one message.
+var BATCH_DELAY_MS = 150;
 var HTTP_TIMEOUT_MS = 8000;
 
 // ---------------------------------------------------------------------------
@@ -211,16 +215,57 @@ function sendCount(n) {
   enqueue(d);
 }
 
+// Entities are batched: several per AppMessage instead of one each, so the
+// watch radio wakes a handful of times on launch rather than once per entity.
+var pendingEntities = {};
+var batchTimer = null;
+
+function utf8Bytes(str, maxBytes) {
+  var bytes = [];
+  var encoded = unescape(encodeURIComponent(str));
+  for (var i = 0; i < encoded.length; i++) bytes.push(encoded.charCodeAt(i));
+  if (bytes.length > maxBytes) {
+    bytes.length = maxBytes;
+    // Don't cut a multi-byte sequence in half: drop trailing continuation
+    // bytes and the lead byte that started them.
+    while (bytes.length && (bytes[bytes.length - 1] & 0xC0) === 0x80) bytes.pop();
+    if (bytes.length && bytes[bytes.length - 1] >= 0xC0) bytes.pop();
+  }
+  return bytes;
+}
+
+// Record layout (must match prv_apply_entities in src/c/main.c):
+// index, domain, state, brightness, flags, name UTF-8 bytes, NUL.
+function packEntity(index, ent) {
+  var rec = [index & 0xff, ent.domainCode & 0xff, ent.state & 0xff, ent.brightness & 0xff,
+             ent.hasBrightness ? 1 : 0];
+  return rec.concat(utf8Bytes(ent.name, NAME_MAX_BYTES), [0]);
+}
+
+function flushEntities() {
+  batchTimer = null;
+  var indices = Object.keys(pendingEntities).map(Number).sort(function(a, b) { return a - b; });
+  var blob = [];
+  function ship() {
+    if (!blob.length) return;
+    var d = {};
+    d[keys.CMD] = CMD.ENTITIES;
+    d[keys.ENTITIES] = blob;
+    enqueue(d);
+    blob = [];
+  }
+  indices.forEach(function(i) {
+    var rec = packEntity(i, pendingEntities[i]);
+    if (blob.length + rec.length > BLOB_MAX_BYTES) ship();
+    blob = blob.concat(rec);
+  });
+  ship();
+  pendingEntities = {};
+}
+
 function sendEntity(index, ent) {
-  var d = {};
-  d[keys.CMD] = CMD.ENTITY;
-  d[keys.INDEX] = index;
-  d[keys.NAME] = ent.name;
-  d[keys.DOMAIN] = ent.domainCode;
-  d[keys.STATE] = ent.state;
-  d[keys.BRIGHTNESS] = ent.brightness;
-  d[keys.HAS_BRIGHTNESS] = ent.hasBrightness ? 1 : 0;
-  enqueue(d);
+  pendingEntities[index] = ent;
+  if (!batchTimer) batchTimer = setTimeout(flushEntities, BATCH_DELAY_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -285,7 +330,7 @@ function entityFromState(cfg, st) {
 
   return {
     id: cfg.id,
-    name: name.slice(0, NAME_MAX),
+    name: String(name),
     domainCode: DOMAIN.hasOwnProperty(cfg.domain) ? DOMAIN[cfg.domain] : DOMAIN.other,
     state: state,
     brightness: brightness,

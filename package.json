@@ -21,11 +21,8 @@
       "CMD",
       "INDEX",
       "COUNT",
-      "NAME",
-      "DOMAIN",
-      "STATE",
       "BRIGHTNESS",
-      "HAS_BRIGHTNESS",
+      "ENTITIES",
       "ERROR"
     ],
     "resources": {

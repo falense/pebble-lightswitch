@@ -21,6 +21,21 @@ in yellow according to brightness, so a drag looks like sliding a dimmer.
 Dots down the right edge show which entity you are on. Long names wrap over
 two lines.
 
+## Battery
+
+The app is built to be opened, used for a few seconds, and left:
+
+- It quits by itself after 60 seconds without any button press or touch, so
+  it can't sit in the foreground keeping the touch sensor powered and the
+  phone pushing updates. Incoming updates do not reset that timer.
+- Haptic feedback is a 30 ms tick rather than a full pulse.
+- The phone packs several entities into each Bluetooth message, so a launch
+  with 20 entities costs a few radio round trips rather than 20. Polls only
+  send entities whose state actually changed, so a quiet poll costs the
+  watch nothing.
+- Nothing runs in the background: there is no worker, and the phone-side
+  polling stops when the app closes.
+
 ## Setup
 
 1. Install the app and open its settings in the Pebble phone app.
@@ -64,8 +79,9 @@ phone OS trusts it.
   shows whether the watch is delivering them.
 - `src/pkjs/index.js` — phone side. Talks to the HA REST API
   (`/api/states/<id>`, `/api/services/<domain>/<service>`), pushes one entity
-  per AppMessage through a serial queue, re-reads state after every action,
-  and polls every 10 seconds while the app is open.
+  batch per AppMessage (packed binary records) through a serial queue,
+  re-reads state after every action, and polls every 10 seconds while the app
+  is open, sending only changes.
 - `src/pkjs/config.js`, `custom.js` — Clay settings page.
   The config is built when the page opens so it can show discovery status;
   `custom.js` runs inside the page and implements the entity editor: a
