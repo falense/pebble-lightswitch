@@ -25,7 +25,11 @@ on.
 2. Enter your Home Assistant base URL (e.g. `https://ha.example.lan:8123`)
    and a long-lived access token (Profile → Security → Long-lived access
    tokens).
-3. List entities one per line. Add an optional short label after a pipe:
+3. Press Save, then reopen the settings. The phone has now fetched your
+   entity list from Home Assistant, and the "Add entity" field autocompletes
+   on entity ids and friendly names. Picking one appends it to the list.
+4. The list is plain text, one entity per line, so you can reorder, delete,
+   or rename freely. Add an optional short label after a pipe:
 
    ```
    light.kitchen
@@ -33,6 +37,10 @@ on.
    switch.fan
    scene.movie_night | Movie
    ```
+
+The entity list used for autocomplete is refreshed every time the watch app
+starts and every time you press Save. The settings page shows how many
+entities it knows and when it last refreshed.
 
 Supported domains: `light`, `switch`, `input_boolean`, `fan`, `scene`,
 `script`. Anything else is toggled through `homeassistant.toggle`. Lights and
@@ -58,8 +66,13 @@ phone OS trusts it.
   (`/api/states/<id>`, `/api/services/<domain>/<service>`), pushes one entity
   per AppMessage through a serial queue, re-reads state after every action,
   and polls every 10 seconds while the app is open.
-- `src/pkjs/config.js` + `textarea.js` — Clay settings page with a custom
-  multi-line component for the entity list.
+- `src/pkjs/config.js`, `custom.js`, `textarea.js` — Clay settings page.
+  The config is built when the page opens so it can show discovery status;
+  `custom.js` runs inside the page and wires a `<datalist>` autocomplete to
+  the entity textarea; `textarea.js` is a custom multi-line Clay component.
+  Discovery (`/api/states`, filtered to supported domains) runs on the phone
+  side, since the config page itself cannot call Home Assistant without
+  CORS changes.
 
 ## Building
 

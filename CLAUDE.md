@@ -10,8 +10,11 @@ for controls and setup.
   buttons as fallback. Protocol enums at the top must match `src/pkjs/index.js`.
 - `src/pkjs/index.js` — PebbleKit JS: HA REST calls, serial AppMessage queue,
   10 s poll. Reads Clay settings from `localStorage['clay-settings']`.
-- `src/pkjs/config.js`, `src/pkjs/textarea.js` — Clay config page and custom
-  textarea component.
+- `src/pkjs/config.js` (exports a builder fn), `src/pkjs/custom.js` (runs
+  inside the Clay page, must stay self-contained), `src/pkjs/textarea.js` —
+  Clay config page. Entity discovery is cached in
+  `localStorage['lightswitch-discovery']` and passed as `clay.meta.userData`;
+  with `autoHandleEvents:false` Clay does not fill `meta`, so `makeClay` does.
 - `package.json` `messageKeys` are the only keys sent to the watch; Clay
   messageKeys (`HA_URL`, `HA_TOKEN`, `HA_ENTITIES`) are localStorage names only.
 
@@ -24,4 +27,9 @@ pebble build && pebble install --emulator emery && pebble logs --emulator emery
 - `pebble clean` after editing `package.json` metadata.
 - Emulator has no touch injection; test gestures on the real watch.
 - Emulator buttons: W=Up, S=Select, X=Down, Q=Back.
+- `pebble emu-app-config` crashes on Python 3.11 without `--file`; with it,
+  the tool serves a callback on a random port that can be hit with curl.
+- The config page can be rendered offline: run `build/pebble-js-app.js` in
+  Node with stubbed `Pebble`/`localStorage`, capture `openURL`, decode the
+  data URI, open in headless Chromium.
 - Never read or log the user's HA token.

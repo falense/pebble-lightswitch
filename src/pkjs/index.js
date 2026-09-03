@@ -4,12 +4,27 @@
 // the HA REST API, and mirrors entity state to the watch over AppMessage.
 
 var Clay = require('pebble-clay');
-var clayConfig = require('./config');
+var buildConfig = require('./config');
+var customFn = require('./custom');
 var textarea = require('./textarea');
 var keys = require('message_keys');
 
-var clay = new Clay(clayConfig, null, { autoHandleEvents: false });
-clay.registerComponent(textarea);
+// Clay is instantiated on demand in showConfiguration so the page can carry
+// the current discovered-entity list (see discoverEntities).
+function makeClay() {
+  var discovery = loadDiscovery();
+  var clay = new Clay(buildConfig(discovery), customFn, { autoHandleEvents: false });
+  clay.registerComponent(textarea);
+  // With autoHandleEvents off Clay never fills in meta, so do it here. This is
+  // what the page reads as clayConfig.meta.userData.
+  clay.meta = {
+    activeWatchInfo: Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo(),
+    accountToken: Pebble.getAccountToken(),
+    watchToken: Pebble.getWatchToken(),
+    userData: { entities: discovery && discovery.entities ? discovery.entities : [] }
+  };
+  return clay;
+}
 
 // ---------------------------------------------------------------------------
 // Protocol (must match src/c/main.c)
@@ -78,6 +93,57 @@ function parseEntityList(text) {
 
 function configIsComplete() {
   return config.url && config.token;
+}
+
+// ---------------------------------------------------------------------------
+// Entity discovery. Pulls /api/states once, keeps the supported domains and
+// caches {id, name} pairs for the config page's autocomplete. Runs on every
+// app start and after every Save, so the list never goes stale for long.
+// ---------------------------------------------------------------------------
+var DISCOVERY_KEY = 'lightswitch-discovery';
+var SUPPORTED_DOMAINS = ['light', 'switch', 'input_boolean', 'fan', 'scene', 'script'];
+
+function loadDiscovery() {
+  try {
+    return JSON.parse(localStorage.getItem(DISCOVERY_KEY)) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveDiscovery(obj) {
+  try {
+    localStorage.setItem(DISCOVERY_KEY, JSON.stringify(obj));
+  } catch (e) {
+    console.log('Could not cache discovery: ' + e);
+  }
+}
+
+function discoverEntities() {
+  if (!configIsComplete()) return;
+  haRequest('GET', '/api/states', null, function(err, states) {
+    if (err) {
+      var prev = loadDiscovery() || { entities: [] };
+      prev.error = err;
+      saveDiscovery(prev);
+      console.log('Discovery failed: ' + err);
+      return;
+    }
+    var found = [];
+    (states || []).forEach(function(st) {
+      var id = st && st.entity_id;
+      if (!id) return;
+      var domain = id.split('.')[0];
+      if (SUPPORTED_DOMAINS.indexOf(domain) < 0) return;
+      var name = (st.attributes && st.attributes.friendly_name) || id;
+      found.push({ id: id, name: String(name) });
+    });
+    found.sort(function(a, b) {
+      return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+    });
+    saveDiscovery({ entities: found, ts: Date.now() });
+    console.log('Discovered ' + found.length + ' entities');
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +397,7 @@ Pebble.addEventListener('ready', function() {
   loadConfig();
   fetchAll(true);
   startPolling();
+  discoverEntities();
 });
 
 Pebble.addEventListener('appmessage', function(e) {
@@ -346,19 +413,24 @@ Pebble.addEventListener('appmessage', function(e) {
   }
 });
 
+var activeClay = null;
+
 Pebble.addEventListener('showConfiguration', function() {
-  Pebble.openURL(clay.generateUrl());
+  activeClay = makeClay();
+  Pebble.openURL(activeClay.generateUrl());
 });
 
 Pebble.addEventListener('webviewclosed', function(e) {
   if (!e || !e.response) return;
   try {
-    clay.getSettings(e.response, false); // persists to localStorage
+    (activeClay || makeClay()).getSettings(e.response, false); // persists to localStorage
   } catch (err) {
     console.log('Config parse failed: ' + err);
     return;
   }
+  activeClay = null;
   loadConfig();
   fetchAll(true);
   startPolling();
+  discoverEntities();
 });
