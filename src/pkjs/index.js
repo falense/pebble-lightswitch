@@ -6,7 +6,6 @@
 var Clay = require('pebble-clay');
 var buildConfig = require('./config');
 var customFn = require('./custom');
-var textarea = require('./textarea');
 var keys = require('message_keys');
 
 // Clay is instantiated on demand in showConfiguration so the page can carry
@@ -14,7 +13,6 @@ var keys = require('message_keys');
 function makeClay() {
   var discovery = loadDiscovery();
   var clay = new Clay(buildConfig(discovery), customFn, { autoHandleEvents: false });
-  clay.registerComponent(textarea);
   // With autoHandleEvents off Clay never fills in meta, so do it here. This is
   // what the page reads as clayConfig.meta.userData.
   clay.meta = {
@@ -53,7 +51,7 @@ var DOMAIN = {
 var STATE = { OFF: 0, ON: 1, UNKNOWN: 2 };
 
 var MAX_ENTITIES = 20;
-var NAME_MAX = 23; // NAME_LEN - 1 on the watch
+var NAME_MAX = 39; // NAME_LEN - 1 on the watch
 var POLL_MS = 10000;
 var HTTP_TIMEOUT_MS = 8000;
 
@@ -74,10 +72,24 @@ function loadConfig() {
   config.entities = parseEntityList(String(settings.HA_ENTITIES || ''));
 }
 
-// "light.kitchen | Kitchen" per line (or comma separated). Returns
-// [{id, label, domain}].
+// The settings page stores the list as JSON: [{id, label?}, ...]. The
+// legacy text format ("light.kitchen | Kitchen" per line) is still accepted
+// so existing installs keep working. Returns [{id, label, domain}].
 function parseEntityList(text) {
   var out = [];
+  text = text.trim();
+  if (text.charAt(0) === '[') {
+    try {
+      JSON.parse(text).forEach(function(r) {
+        if (!r || !r.id || String(r.id).indexOf('.') < 0) return;
+        var id = String(r.id);
+        out.push({ id: id, label: String(r.label || '').trim(), domain: id.split('.')[0] });
+      });
+      return out.slice(0, MAX_ENTITIES);
+    } catch (e) {
+      console.log('Entity list JSON invalid, trying legacy format');
+    }
+  }
   text.split(/[\n,]+/).forEach(function(line) {
     line = line.trim();
     if (!line || line.charAt(0) === '#') return;

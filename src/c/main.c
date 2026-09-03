@@ -6,18 +6,19 @@
 // One entity per page. The watch knows nothing about Home Assistant; the
 // phone-side JS (src/pkjs) does all the talking and mirrors state here.
 //
-// Touch:   tap = toggle, vertical drag = brightness, horizontal swipe = page
+// Touch:   tap = toggle, horizontal drag = brightness, vertical swipe = page
+//          (swipe up = next, like the Down button; swipe down = previous)
 // Buttons: Up/Down = page, Select = toggle, long Select = brightness mode
 //          (then Up/Down step, Select/Back leave)
 // ---------------------------------------------------------------------------
 
 #define MAX_ENTITIES 20
-#define NAME_LEN 24
+#define NAME_LEN 40
 #define STATUS_LEN 48
 
 // Brightness step for button adjust mode, in percent.
 #define BRIGHTNESS_STEP 10
-// Pixels of vertical drag that span the full 0..100% range.
+// Pixels of horizontal drag that span the full 0..100% range.
 #define DRAG_RANGE_PX 160
 // If the phone hasn't sent anything this long after launch, ask again.
 #define REQUEST_RETRY_MS 3000
@@ -268,14 +269,14 @@ static void prv_click_config(void *ctx) {
 #define TAP_SLOP_PX 12
 // Longest press that still counts as a tap.
 #define TAP_MAX_MS 600
-// Horizontal travel that turns the gesture into a page swipe.
+// Vertical travel that turns the gesture into a page swipe.
 #define SWIPE_PX 40
 
 typedef enum {
   GESTURE_NONE,       // no finger down
   GESTURE_UNDECIDED,  // finger down, not yet moved enough to classify
-  GESTURE_PAN,        // vertical drag: brightness
-  GESTURE_SWIPED,     // horizontal swipe already handled; wait for liftoff
+  GESTURE_PAN,        // horizontal drag: brightness
+  GESTURE_SWIPED,     // vertical swipe already handled; wait for liftoff
 } GestureState;
 
 static GestureState s_gesture = GESTURE_NONE;
@@ -320,14 +321,15 @@ static void prv_touch_handler(const TouchEvent *ev, void *ctx) {
       int ady = dy < 0 ? -dy : dy;
 
       if (s_gesture == GESTURE_UNDECIDED) {
-        if (adx >= SWIPE_PX && adx > ady) {
+        if (ady >= SWIPE_PX && ady > adx) {
           s_gesture = GESTURE_SWIPED;
-          prv_go_page(dx < 0 ? 1 : -1);
+          // Swipe up = next entity, matching the Down button (content scrolls up).
+          prv_go_page(dy < 0 ? 1 : -1);
           break;
         }
-        if (ady > TAP_SLOP_PX && ady > adx) {
+        if (adx > TAP_SLOP_PX && adx > ady) {
           if (!prv_can_adjust(e)) {
-            // Vertical drag on something without a level: ignore the gesture.
+            // Horizontal drag on something without a level: ignore the gesture.
             s_gesture = GESTURE_SWIPED;
             break;
           }
@@ -337,14 +339,14 @@ static void prv_touch_handler(const TouchEvent *ev, void *ctx) {
           s_pan_base = (e->state == ENT_ON) ? e->brightness : 0;
           s_edit_brightness = s_pan_base;
           // Re-anchor so the level doesn't jump by the slop distance.
-          s_touch_start.y = ev->y;
+          s_touch_start.x = ev->x;
           prv_redraw();
         }
         break;
       }
 
-      // GESTURE_PAN: dragging up (negative dy) brightens.
-      s_edit_brightness = prv_clamp(s_pan_base - (dy * 100) / DRAG_RANGE_PX, 0, 100);
+      // GESTURE_PAN: dragging right (positive dx) brightens.
+      s_edit_brightness = prv_clamp(s_pan_base + (dx * 100) / DRAG_RANGE_PX, 0, 100);
       prv_redraw();
       break;
     }
@@ -485,13 +487,13 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
   }
   if (editing) on = level > 0;
 
-  // Background: white when off, chrome yellow filling from the bottom
-  // according to brightness when on.
+  // Background: white when off, chrome yellow filling from the left like a
+  // slider according to brightness when on.
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
   if (on) {
-    int fill_h = (b.size.h * level) / 100;
-    GRect fill = GRect(0, b.size.h - fill_h, b.size.w, fill_h);
+    int fill_w = (b.size.w * level) / 100;
+    GRect fill = GRect(0, 0, fill_w, b.size.h);
     graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorBlack));
     graphics_fill_rect(ctx, fill, 0, GCornerNone);
   }
@@ -509,10 +511,10 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
     return;
   }
 
-  // Entity name
+  // Entity name: up to two lines, word-wrapped, ellipsis if still too long.
   prv_draw_centered(ctx, e->loaded ? e->name : "...",
                     fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                    GRect(6, 10, b.size.w - 12, 30), fg);
+                    GRect(6, 4, b.size.w - 12, 60), fg);
 
   // Big state
   char big[8];
@@ -542,30 +544,20 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
                       GRect(6, b.size.h / 2 + 22, b.size.w - 12, 40), fg);
   }
 
-  // Page dots
+  // Page dots down the right edge: the list runs vertically, like the
+  // Up/Down buttons and vertical swipes that move through it.
   if (s_count > 1) {
-    const int dot_r = 3, gap = 10;
+    const int dot_r = 3, gap = 9;
     int total = (s_count - 1) * gap;
-    int x0 = b.size.w / 2 - total / 2;
-    int y = b.size.h - 12;
+    int x = b.size.w - 8;
+    int y0 = b.size.h / 2 - total / 2;
     for (int i = 0; i < s_count; i++) {
-      GPoint p = GPoint(x0 + i * gap, y);
+      GPoint p = GPoint(x, y0 + i * gap);
       graphics_context_set_fill_color(ctx, fg);
       graphics_context_set_stroke_color(ctx, fg);
       if (i == s_index) graphics_fill_circle(ctx, p, dot_r);
       else graphics_draw_circle(ctx, p, dot_r - 1);
     }
-  }
-
-  // Side chevrons hint at horizontal paging when touch is live.
-  if (s_touch && s_count > 1) {
-    int cy = b.size.h / 2;
-    graphics_context_set_stroke_color(ctx, fg);
-    graphics_context_set_stroke_width(ctx, 2);
-    graphics_draw_line(ctx, GPoint(8, cy - 6), GPoint(3, cy));
-    graphics_draw_line(ctx, GPoint(3, cy), GPoint(8, cy + 6));
-    graphics_draw_line(ctx, GPoint(b.size.w - 9, cy - 6), GPoint(b.size.w - 4, cy));
-    graphics_draw_line(ctx, GPoint(b.size.w - 4, cy), GPoint(b.size.w - 9, cy + 6));
   }
 }
 

@@ -8,16 +8,18 @@ Pebble Time 2. One entity per page, driven by touch or buttons.
 | Gesture / button | Action |
 |---|---|
 | Tap | Toggle the entity (scenes and scripts run) |
-| Drag up / down | Adjust brightness live, sent on release |
-| Swipe left / right | Next / previous entity |
+| Drag left / right | Adjust brightness live, sent on release |
+| Swipe up / down | Next / previous entity |
 | Up / Down | Previous / next entity |
 | Select | Toggle |
 | Long-press Select | Brightness mode: Up/Down step 10%, Select sets, Back cancels |
 | Back | Quit |
 
-The page fills from the bottom in yellow according to brightness, so a drag
-looks like sliding a dimmer. Dots along the bottom show which entity you are
-on.
+Vertical always means "move through the list", whether by button or by
+swipe; horizontal always means "set the level". The page fills from the left
+in yellow according to brightness, so a drag looks like sliding a dimmer.
+Dots down the right edge show which entity you are on. Long names wrap over
+two lines.
 
 ## Setup
 
@@ -27,17 +29,12 @@ on.
    tokens).
 3. Press Save, then reopen the settings. The phone has now fetched your
    entity list from Home Assistant, and typing in the "Add entity" field
-   shows matching entities by id and friendly name. Tap one to append it to
-   the list, or type a full id and press Add.
-4. The list is plain text, one entity per line, so you can reorder, delete,
-   or rename freely. Add an optional short label after a pipe:
-
-   ```
-   light.kitchen
-   light.bedroom | Bedroom
-   switch.fan
-   scene.movie_night | Movie
-   ```
+   shows matching entities by id and friendly name. Tap one to add it, or
+   type a full id and press Add.
+4. Each chosen entity appears as a row with its friendly name, an optional
+   label field (what the watch shows instead of the friendly name), and
+   move up / move down / remove buttons. The watch shows entities in this
+   order.
 
 The entity list used for autocomplete is refreshed every time the watch app
 starts and every time you press Save. The settings page shows how many
@@ -69,12 +66,14 @@ phone OS trusts it.
   (`/api/states/<id>`, `/api/services/<domain>/<service>`), pushes one entity
   per AppMessage through a serial queue, re-reads state after every action,
   and polls every 10 seconds while the app is open.
-- `src/pkjs/config.js`, `custom.js`, `textarea.js` — Clay settings page.
+- `src/pkjs/config.js`, `custom.js` — Clay settings page.
   The config is built when the page opens so it can show discovery status;
-  `custom.js` runs inside the page and renders its own tappable suggestion
-  list under the "Add entity" field (the Pebble app's webview does not show
-  `<datalist>` suggestions); `textarea.js` is a custom multi-line Clay
-  component.
+  `custom.js` runs inside the page and implements the entity editor: a
+  tappable suggestion list under the "Add entity" field (the Pebble app's
+  webview does not show `<datalist>` suggestions) and the managed row list
+  with label, reorder and remove. The list is stored as JSON in a hidden
+  Clay input; the phone side also still reads the old `id | label` text
+  format.
   Discovery (`/api/states`, filtered to supported domains) runs on the phone
   side, since the config page itself cannot call Home Assistant without
   CORS changes.

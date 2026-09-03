@@ -14,8 +14,9 @@ for controls and setup.
 - `src/pkjs/index.js` — PebbleKit JS: HA REST calls, serial AppMessage queue,
   10 s poll. Reads Clay settings from `localStorage['clay-settings']`.
 - `src/pkjs/config.js` (exports a builder fn), `src/pkjs/custom.js` (runs
-  inside the Clay page, must stay self-contained), `src/pkjs/textarea.js` —
-  Clay config page. Entity discovery is cached in
+  inside the Clay page, must stay self-contained; implements the suggestion
+  list and the managed entity list, persisted as JSON `[{id,label?}]` in the
+  hidden `HA_ENTITIES` input). Entity discovery is cached in
   `localStorage['lightswitch-discovery']` and passed as `clay.meta.userData`;
   with `autoHandleEvents:false` Clay does not fill `meta`, so `makeClay` does.
 - `package.json` `messageKeys` are the only keys sent to the watch; Clay
@@ -32,6 +33,11 @@ pebble build && pebble install --emulator emery && pebble logs --emulator emery
   the `touch type=` debug lines via `pebble logs --phone <ip>`.
 - `<datalist>` does not work in the Pebble app webview; suggestions are a
   custom DOM list in `custom.js`.
+- Gesture axes: vertical = navigate (swipe up = next, like the Down button),
+  horizontal = brightness. Keep buttons and swipes agreeing on this.
+- Config page test harness lives in the session scratchpad
+  (`render_config.js`): stub Pebble/localStorage, run the bundle, decode the
+  data URI, append a test script, `chromium --headless --dump-dom`.
 - Emulator buttons: W=Up, S=Select, X=Down, Q=Back.
 - `pebble emu-app-config` crashes on Python 3.11 without `--file`; with it,
   the tool serves a callback on a random port that can be hit with curl.

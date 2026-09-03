@@ -96,16 +96,24 @@ module.exports = function buildConfig(discovery) {
           defaultValue: 'Add to list'
         },
         {
-          type: 'textarea',
+          type: 'text',
+          id: 'entityList',
+          defaultValue: 'Loading list...'
+        },
+        {
+          // Hidden. Holds the chosen entities as JSON: [{id, label?}, ...].
+          // Managed entirely by custom.js.
+          type: 'input',
+          id: 'entityStore',
           messageKey: 'HA_ENTITIES',
-          label: 'Entities on the watch, in order',
-          defaultValue: '',
-          placeholder: 'light.kitchen\nlight.bedroom | Bedroom\nswitch.fan',
-          description:
-            'One per line. The text after a pipe is the label shown on the ' +
-            'watch; without one the friendly name from Home Assistant is used. ' +
-            'Reorder or delete lines freely. Supported domains: light, switch, ' +
-            'input_boolean, fan, scene, script. Max 20.'
+          defaultValue: ''
+        },
+        {
+          type: 'text',
+          defaultValue:
+            'Labels are optional; without one the friendly name from Home ' +
+            'Assistant is shown. Supported domains: light, switch, ' +
+            'input_boolean, fan, scene, script.'
         }
       ]
     },
