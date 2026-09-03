@@ -90,12 +90,14 @@ module.exports = function(minified) {
       '.ls-title{flex:1;min-width:0;overflow:hidden;}' +
       '.ls-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
       '.ls-num{opacity:0.5;width:1.4rem;text-align:right;font-variant-numeric:tabular-nums;}' +
-      '.ls-btn{background:rgba(255,255,255,0.12);border:none;border-radius:4px;color:inherit;' +
-      'font:inherit;font-size:1.05em;line-height:1;width:2.4rem;height:2.4rem;padding:0;' +
-      'cursor:pointer;flex:none;}' +
-      '.ls-btn:disabled{opacity:0.25;cursor:default;}' +
-      '.ls-btn:active:not(:disabled){background:rgba(255,255,255,0.25);}' +
-      '.ls-btn.ls-del{background:rgba(255,80,80,0.35);}' +
+      // Clay gives every <button> min-width:12rem and auto margins; undo that.
+      '.ls-list .ls-btn{background:rgba(255,255,255,0.12);border:none;border-radius:4px;' +
+      'color:inherit;font:inherit;font-size:1.05em;line-height:1;text-transform:none;' +
+      'width:2.4rem;min-width:0;max-width:2.4rem;height:2.4rem;margin:0;padding:0;' +
+      'display:inline-block;cursor:pointer;flex:none;}' +
+      '.ls-list .ls-btn:disabled{opacity:0.25;cursor:default;}' +
+      '.ls-list .ls-btn:active:not(:disabled){background:rgba(255,255,255,0.25);}' +
+      '.ls-list .ls-btn.ls-del{background:rgba(255,80,80,0.35);}' +
       '.ls-label{width:100%;box-sizing:border-box;background:rgba(0,0,0,0.25);color:inherit;' +
       'border:none;border-radius:4px;padding:0.5rem 0.7rem;font:inherit;}' +
       '.ls-label::placeholder{opacity:0.5;}' +
