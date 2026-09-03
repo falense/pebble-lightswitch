@@ -1,0 +1,35 @@
+{
+  "name": "lightswitch",
+  "author": "Sondre Engebråten",
+  "version": "0.1.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {
+    "pebble-clay": "^1.0.4"
+  },
+  "pebble": {
+    "displayName": "Lightswitch",
+    "uuid": "47f39240-8bcb-4cf9-ac1c-f1d3aca8c4bd",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": ["emery"],
+    "capabilities": ["configurable"],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "CMD",
+      "INDEX",
+      "COUNT",
+      "NAME",
+      "DOMAIN",
+      "STATE",
+      "BRIGHTNESS",
+      "HAS_BRIGHTNESS",
+      "ERROR"
+    ],
+    "resources": {
+      "media": []
+    }
+  }
+}

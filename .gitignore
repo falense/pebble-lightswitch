@@ -1,0 +1,14 @@
+# Pebble build output
+build/
+.lock-waf_*
+node_modules/
+
+# Claude Code local state
+.claude/
+.transcripts/
+.memories/
+.tmp/
+
+# Python
+__pycache__/
+*.pyc
