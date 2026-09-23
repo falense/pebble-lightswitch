@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <title>Lightswitch</title>
+  <rect width="144" height="144" fill="#ffaa00"/>
+  <rect x="42" y="21" width="60" height="102" rx="17" fill="#191b19"/>
+  <rect x="48" y="27" width="48" height="56" rx="12" fill="#fffdf5"/>
+  <path d="M72 42v22" stroke="#191b19" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="72" cy="102" r="7" fill="none" stroke="#ffaa00" stroke-width="4"/>
+</svg>

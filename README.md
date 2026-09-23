@@ -3,6 +3,13 @@
 Control [Home Assistant](https://www.home-assistant.io/) entities from a
 Pebble Time 2. One entity per page, driven by touch or buttons.
 
+![Lightswitch](store-assets/banner-720x320.png)
+
+Store listing copy, icons, screenshots and submission instructions are in
+[store-assets/README.md](store-assets/README.md).
+
+Source code and issue reports: [falense/pebble-lightswitch](https://github.com/falense/pebble-lightswitch).
+
 ## Controls
 
 | Gesture / button | Action |
@@ -74,9 +81,9 @@ phone OS trusts it.
 - `src/c/main.c` — watch app. Single window, custom-drawn layer. Subscribes
   to the SDK 4.33 raw touch service and classifies tap / vertical drag /
   horizontal swipe itself, with the system touch bridge disabled for the
-  window. Button handlers remain as a fallback for non-touch hardware and the
-  emulator. Touch events are logged at debug level, so `pebble logs --phone`
-  shows whether the watch is delivering them.
+  window. Button handlers remain as a fallback for the emulator. Raw touch
+  logging is disabled in release builds; temporarily enable `TOUCH_DEBUG`
+  when diagnosing touch events with `pebble logs --phone`.
 - `src/pkjs/index.js` — phone side. Talks to the HA REST API
   (`/api/states/<id>`, `/api/services/<domain>/<service>`), pushes one entity
   batch per AppMessage (packed binary records) through a serial queue,

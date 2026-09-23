@@ -1,0 +1,7 @@
+Initial release for Pebble Time 2.
+
+- Control up to 20 Home Assistant entities.
+- Toggle lights, switches, input booleans and fans; run scenes and scripts.
+- Adjust supported light brightness and fan speeds with touch or buttons.
+- Discover entities in settings, add custom labels and reorder your list.
+- Automatic exit after 60 seconds without input.
